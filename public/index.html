@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bilateral Tapper</title>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#16252c;--panel:#1e323b;--ink:#e7efec;--mute:#93aaa6;--sea:#7fc4b0;--amber:#e8a95b;--line:#2f4750}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:400 17px/1.5 Figtree,system-ui,sans-serif}
+body{padding:max(20px,env(safe-area-inset-top)) 20px max(28px,env(safe-area-inset-bottom));max-width:560px;margin:0 auto}
+h1{font-weight:800;font-size:2rem;margin:.2em 0 .1em;letter-spacing:-.02em}
+p{margin:.4em 0 1em;color:var(--mute)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;margin:14px 0}
+button{font:600 1rem Figtree,sans-serif;border:0;border-radius:10px;padding:14px 18px;cursor:pointer;background:var(--sea);color:#0e1b20;width:100%}
+button.alt{background:transparent;color:var(--ink);border:1px solid var(--line)}
+button.stop{background:var(--amber)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+.row{display:flex;gap:10px}.row>*{flex:1}
+label{display:block;margin:14px 0 4px;font-weight:600}
+label small{font-weight:400;color:var(--mute);float:right}
+input[type=range]{width:100%;accent-color:var(--sea)}
+input[type=number]{width:100%;font:600 1.3rem Figtree,sans-serif;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+input[type=number]:disabled{opacity:.4}
+input[type=text]{width:100%;font:800 1.6rem Figtree,sans-serif;letter-spacing:.2em;text-align:center;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);text-transform:uppercase}
+.code{font:800 2.2rem Figtree,sans-serif;letter-spacing:.2em;text-align:center;margin:6px 0;color:var(--sea)}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--line);margin-right:8px}
+.dot.on{background:var(--sea)}.dot.busy{background:var(--amber)}
+.stat{margin:6px 0;color:var(--mute)}
+.sides{display:flex;justify-content:space-between;gap:14px;margin:16px 0}
+.pad{flex:1;height:64px;border-radius:12px;border:1px solid var(--line);transition:background .06s,box-shadow .06s}
+.pad.hit{background:var(--sea);box-shadow:0 0 28px var(--sea)}
+.hide{display:none}
+.note{font-size:.9rem;color:var(--mute)}
+@media (prefers-reduced-motion:reduce){.pad{transition:none}}
+</style>
+</head>
+<body>
+<h1>Bilateral Tapper</h1>
+<p>Turns a game controller into a left–right tapper that someone can guide from another device.</p>
+
+<section id="home" class="panel">
+  <div class="row" style="flex-direction:column">
+    <button id="goSolo">Use it by myself</button>
+    <button id="goClient" class="alt">I have the controller, with a guide</button>
+    <button id="goGuide" class="alt">I'm guiding a session remotely</button>
+  </div>
+  <p class="note" style="margin-top:14px">Use Chrome or Edge. This tool is not a medical device and is not a substitute for care from a trained clinician.</p>
+</section>
+
+<section id="client" class="hide">
+  <div class="panel">
+    <div class="stat"><span id="padDot" class="dot"></span><span id="padTxt">No controller found</span></div>
+    <p class="note" style="margin:0">Plug the controller in by USB or pair it by Bluetooth, then press any button on it so the browser can see it.</p>
+  </div>
+  <div class="panel" id="linkPanel">
+    <div class="note">Share this code with your guide</div>
+    <div id="myCode" class="code">········</div>
+    <div class="stat"><span id="linkDot" class="dot"></span><span id="linkTxt">Starting…</span></div>
+    <div id="approve" class="hide" style="margin-top:12px">
+      <div class="note" style="margin-bottom:8px">Someone entered your code. Only allow people you know.</div>
+      <div class="row"><button id="allow">Allow</button><button id="deny" class="alt">Deny</button></div>
+    </div>
+    <button id="kick" class="alt hide" style="margin-top:12px">Disconnect guide</button>
+  </div>
+  <div class="panel">
+    <div id="soloCtl" class="hide">
+      <label>Session length</label>
+      <div class="row" style="align-items:center"><input id="sdur" type="number" min="1" step="1" inputmode="numeric" value="30" aria-label="Session length in seconds"><span style="flex:0 0 auto;color:var(--mute)">seconds</span></div>
+      <label style="font-weight:400;display:flex;gap:8px;align-items:center;margin-top:8px"><input id="snolimit" type="checkbox"> No time limit</label>
+      <div class="row" style="margin-top:16px"><button id="sStart">Start</button><button id="sStop" class="stop">Stop</button></div>
+    </div>
+    <div class="sides"><div id="padL" class="pad"></div><div id="padR" class="pad"></div></div>
+    <div id="cTimer" class="stat" style="text-align:center;font-weight:600;color:var(--ink);min-height:1.5em"></div>
+    <label>Speed <small id="vRate"></small></label>
+    <input id="rate" type="range" min="0.4" max="3" step="0.1" value="1.2">
+    <label>Strength <small id="vInt"></small></label>
+    <input id="int" type="range" min="5" max="100" step="1" value="100">
+    <label>Tap length <small id="vPulse"></small></label>
+    <input id="pulse" type="range" min="40" max="400" step="10" value="120">
+    <div id="capBox"><label>Strongest a guide can set <small id="vCap"></small></label>
+    <input id="cap" type="range" min="5" max="100" step="1" value="100"></div>
+    <label>Left/right balance <small>left ← → right</small></label>
+    <input id="bal" type="range" min="0" max="100" step="1" value="65">
+    <button id="resetCtl" class="alt" style="margin-top:14px">Reset controller settings</button>
+    <label style="font-weight:400;display:flex;gap:8px;align-items:center;margin-top:16px"><input id="beep" type="checkbox" checked> Play a beep in the left or right ear with each tap (headphones needed)</label>
+    <label>Beep volume <small id="vVol">50%</small></label>
+    <input id="vol" type="range" min="5" max="200" step="1" value="50">
+    <label>Beep tone <small id="vPitch">180 Hz</small></label>
+    <input id="pitch" type="range" min="30" max="800" step="5" value="180">
+    <label>Beep left/right balance <small>left ← → right</small></label>
+    <input id="abal" type="range" min="0" max="100" step="1" value="50">
+    <button id="resetAudio" class="alt" style="margin-top:14px">Reset audio settings</button>
+    <p id="guideNote" class="note" style="margin-top:18px">Only your guide can start the taps. You can adjust anything here and stop at any time.</p>
+    <button id="cStop" class="stop">Stop</button>
+    <button id="cTest" class="alt" style="margin-top:10px">Test left, then right</button>
+  </div>
+</section>
+
+<section id="guide" class="hide">
+  <div id="joinBox" class="panel">
+    <label style="margin-top:0">Enter the code from the other person</label>
+    <input id="joinCode" type="text" maxlength="8" autocomplete="off" autocapitalize="characters" placeholder="········">
+    <button id="joinBtn" style="margin-top:12px">Connect</button>
+    <div class="stat"><span id="gDot" class="dot"></span><span id="gTxt">Not connected</span></div>
+  </div>
+  <div id="guideCtl" class="panel hide">
+    <div class="stat"><span id="gDot2" class="dot on"></span><span id="gTxt2">Connected</span></div>
+    <label>Speed <small id="gvRate"></small></label>
+    <input id="grate" type="range" min="0.4" max="3" step="0.1" value="1.2">
+    <label>Strength <small id="gvInt"></small></label>
+    <input id="gint" type="range" min="5" max="100" step="1" value="100">
+    <label>Tap length <small id="gvPulse"></small></label>
+    <input id="gpulse" type="range" min="40" max="400" step="10" value="120">
+    <label>Session length <small id="gvDur"></small></label>
+    <div class="row" style="align-items:center"><input id="gdur" type="number" min="1" step="1" inputmode="numeric" value="30" aria-label="Session length in seconds"><span style="flex:0 0 auto;color:var(--mute)">seconds</span></div>
+    <label style="font-weight:400;display:flex;gap:8px;align-items:center;margin-top:8px"><input id="gnolimit" type="checkbox"> No time limit</label>
+    <div id="gTimer" class="code" style="font-size:2.2rem;margin-top:14px">0:30</div>
+    <div class="row" style="margin-top:10px"><button id="gStart">Start</button><button id="gStop" class="stop">Stop</button></div>
+    <p class="note" style="margin-top:14px">Only you can start the taps. The person with the controller can adjust settings, set the strength ceiling and stop at any time, and you'll see their changes here.</p>
+  </div>
+</section>
+
+<script>
+const $ = s => document.querySelector(s);
+const show = id => { for (const s of ['home','client','guide']) $('#'+s).classList.toggle('hide', s!==id); };
+const setDot = (el, cls) => { el.className = 'dot ' + (cls||''); };
+const clamp = (v,a,b) => Math.min(b, Math.max(a, v));
+const num = x => typeof x === 'number' && isFinite(x);
+const fmt = s => { s = Math.max(0, Math.ceil(s)); return Math.floor(s/60) + ':' + String(s%60).padStart(2,'0'); };
+const WS = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws';
+
+/* ---------- Controller side ---------- */
+let running = false, timer = null, side = 0, ws = null, approved = false;
+let sessionStart = 0, sessionDur = 0, ticker = null, lastSent = -1;
+const cfg = { rate:1.2, intensity:100, pulse:120 };
+const raw = o => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); };
+const send = m => { if (approved) raw({t:'msg', d:m}); };
+const setLink = (t, c) => { $('#linkTxt').textContent = t; setDot($('#linkDot'), c); };
+
+function findPad(){
+  for (const g of (navigator.getGamepads ? navigator.getGamepads() : [])) if (g && g.vibrationActuator) return g;
+  return null;
+}
+function refreshPad(){
+  const g = findPad();
+  $('#padTxt').textContent = g ? 'Controller ready: ' + g.id.split('(')[0].trim() : 'No controller found';
+  setDot($('#padDot'), g ? 'on' : '');
+  send({type:'status', pad: !!g, running});
+}
+addEventListener('gamepadconnected', refreshPad);
+addEventListener('gamepaddisconnected', refreshPad);
+setInterval(refreshPad, 1500);
+
+const maxInt = () => +$('#cap').value;
+function readCfg(){
+  cfg.rate = +$('#rate').value; cfg.intensity = Math.min(+$('#int').value, maxInt()); cfg.pulse = +$('#pulse').value;
+  $('#vRate').textContent = cfg.rate.toFixed(1) + ' taps/sec'; $('#vInt').textContent = cfg.intensity + '%';
+  $('#vPulse').textContent = cfg.pulse + ' ms'; $('#vCap').textContent = maxInt() + '%';
+}
+function applyCfg(c){
+  if (num(c.rate)) $('#rate').value = clamp(c.rate, 0.4, 3);
+  if (num(c.intensity)) $('#int').value = clamp(c.intensity, 5, maxInt());
+  if (num(c.pulse)) $('#pulse').value = clamp(c.pulse, 40, 400);
+  readCfg();
+}
+['rate','int','pulse','cap'].forEach(id => $('#'+id).addEventListener('input', () => {
+  if ($('#int').value > maxInt()) $('#int').value = maxInt();
+  readCfg();
+  send({type:'cfg', rate:cfg.rate, intensity:cfg.intensity, pulse:cfg.pulse});
+  send({type:'hello', cap:maxInt()});
+}));
+
+let actx = null;
+function audioInit(){
+  try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); } catch(e){}
+}
+function beep(left){
+  if (!actx || !$('#beep').checked) return;
+  const t = actx.currentTime, dur = Math.min(cfg.pulse, 800 / cfg.rate) / 1000, ramp = Math.min(0.01, dur / 4), ab = $('#abal').value / 100, vol = ($('#vol').value / 100) * 0.5 * Math.min(1, 2 * (left ? 1 - ab : ab));
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.type = 'sine'; o.frequency.value = +$('#pitch').value;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + ramp); g.gain.setValueAtTime(vol, t + dur - ramp); g.gain.linearRampToValueAtTime(0, t + dur);
+  o.connect(g);
+  if (actx.createStereoPanner) { const p = actx.createStereoPanner(); p.pan.value = left ? -1 : 1; g.connect(p); p.connect(actx.destination); }
+  else g.connect(actx.destination);
+  o.start(t); o.stop(t + dur + 0.02);
+}
+$('#beep').addEventListener('change', audioInit);
+$('#vol').addEventListener('input', () => { $('#vVol').textContent = $('#vol').value + '%'; });
+$('#pitch').addEventListener('input', () => { $('#vPitch').textContent = $('#pitch').value + ' Hz'; });
+$('#pitch').addEventListener('change', () => { audioInit(); beep(true); setTimeout(() => beep(false), 250); });
+function tap(s){
+  const g = findPad(), b = $('#bal').value / 100, i = cfg.intensity / 100, left = s === 0;
+  const el = left ? $('#padL') : $('#padR');
+  el.classList.add('hit'); setTimeout(() => el.classList.remove('hit'), Math.min(cfg.pulse, 150));
+  beep(left);
+  if (!g) return;
+  g.vibrationActuator.playEffect('dual-rumble', {
+    startDelay: 0, duration: Math.min(cfg.pulse, 800 / cfg.rate),
+    strongMagnitude: left ? clamp(i * Math.min(1, 2*(1-b)), 0, 1) : 0,
+    weakMagnitude: left ? 0 : clamp(i * Math.min(1, 2*b), 0, 1)
+  }).catch(()=>{});
+}
+function timerInfo(){
+  const el = (performance.now() - sessionStart) / 1000;
+  return { elapsed: Math.floor(el), remaining: sessionDur > 0 ? Math.max(0, sessionDur - el) : null };
+}
+function tick(){
+  if (!running) return;
+  const t = timerInfo();
+  $('#cTimer').textContent = t.remaining != null ? fmt(t.remaining) + ' left' : fmt(t.elapsed) + ' elapsed';
+  if (t.remaining != null && t.remaining <= 0) {
+    stopTaps(true); $('#cTimer').textContent = 'Time is up';
+    send({type:'status', pad: !!findPad(), running:false, done:true}); return;
+  }
+  if (t.elapsed !== lastSent) { lastSent = t.elapsed; send({type:'status', pad: !!findPad(), running:true, ...t}); }
+}
+function startTaps(){
+  stopTaps(true); running = true; side = 0;
+  sessionStart = performance.now(); lastSent = -1; ticker = setInterval(tick, 200);
+  let next = performance.now();
+  const step = () => {
+    if (!running) return;
+    tap(side); side ^= 1; next += 1000 / cfg.rate;
+    timer = setTimeout(step, Math.max(0, next - performance.now()));
+  };
+  step(); tick();
+}
+function stopTaps(quiet){
+  running = false; clearTimeout(timer); clearInterval(ticker); $('#cTimer').textContent = '';
+  try { findPad()?.vibrationActuator.reset(); } catch(e){}
+  if (!quiet) send({type:'status', pad: !!findPad(), running:false});
+}
+$('#cStop').onclick = () => stopTaps();
+$('#cTest').onclick = () => { stopTaps(true); readCfg(); tap(0); setTimeout(() => tap(1), 600); };
+
+function endGuest(msg){
+  stopTaps(true); approved = false; sessionDur = 0;
+  $('#approve').classList.add('hide'); $('#kick').classList.add('hide'); setLink(msg, 'busy');
+}
+function onGuide(m){
+  if (!m || typeof m !== 'object') return;
+  if (m.type === 'cfg') { applyCfg(m); if (num(m.duration)) sessionDur = clamp(m.duration, 0, 86400); }
+  if (m.type === 'start') { applyCfg(m); sessionDur = num(m.duration) ? clamp(m.duration, 0, 86400) : 0; startTaps(); }
+  if (m.type === 'stop') stopTaps();
+}
+$('#allow').onclick = () => {
+  audioInit(); approved = true; raw({t:'approve'}); $('#approve').classList.add('hide'); $('#kick').classList.remove('hide');
+  setLink('Guide connected', 'on'); readCfg();
+  send({type:'hello', cap:maxInt()}); send({type:'cfg', rate:cfg.rate, intensity:cfg.intensity, pulse:cfg.pulse}); refreshPad();
+};
+$('#deny').onclick = () => { raw({t:'deny'}); endGuest('Waiting for a guide'); };
+$('#kick').onclick = () => { raw({t:'kick'}); endGuest('Guide disconnected. Waiting for a guide'); };
+
+const NOSERVER = 'Cannot reach the relay server. Open the link of your hosted site (not the file itself), and check that the server is running.';
+let hostTries = 0;
+function initClient(){
+  audioInit(); show('client'); readCfg(); refreshPad(); hostTries = 0; connectHost();
+}
+function connectHost(){
+  if (location.protocol === 'file:') { setLink(NOSERVER, ''); return; }
+  setLink(hostTries ? 'Waking up the server… (try ' + hostTries + ' of 20)' : 'Connecting…', 'busy');
+  let opened = false;
+  const w = ws = new WebSocket(WS);
+  w.onopen = () => { opened = true; raw({t:'host'}); };
+  w.onmessage = e => {
+    let m; try { m = JSON.parse(e.data); } catch { return; }
+    if (m.t === 'room') { $('#myCode').textContent = m.code; setLink('Waiting for a guide', 'busy'); }
+    else if (m.t === 'guest') { approved = false; $('#approve').classList.remove('hide'); setLink('Someone is asking to join', 'busy'); }
+    else if (m.t === 'guest-left') endGuest('Guide left. Waiting for a guide');
+    else if (m.t === 'msg' && approved) onGuide(m.d);
+    else if (m.t === 'error') setLink('Too many sessions from this network. Try again later.', '');
+  };
+  w.onclose = () => {
+    if (w !== ws) return;
+    stopTaps(true); approved = false; $('#approve').classList.add('hide'); $('#kick').classList.add('hide');
+    if (!opened && hostTries < 20) { hostTries++; setTimeout(connectHost, 3000); setLink('Waking up the server… (try ' + hostTries + ' of 20)', 'busy'); }
+    else setLink(opened ? 'Connection lost. Reload the page to get a new code.' : NOSERVER, '');
+  };
+}
+
+/* ---------- Guide side ---------- */
+let gws = null, gRunning = false, gOk = false;
+const gsend = m => { if (gws && gws.readyState === 1 && gOk) gws.send(JSON.stringify({t:'msg', d:m})); };
+const gcfg = () => ({ rate:+$('#grate').value, intensity:+$('#gint').value, pulse:+$('#gpulse').value,
+  duration: $('#gnolimit').checked ? 0 : (Math.floor(+$('#gdur').value) >= 1 ? Math.floor(+$('#gdur').value) : -1) });
+function gRead(){
+  const c = gcfg();
+  $('#gvRate').textContent = c.rate.toFixed(1) + ' taps/sec'; $('#gvInt').textContent = c.intensity + '%'; $('#gvPulse').textContent = c.pulse + ' ms';
+  $('#gdur').disabled = $('#gnolimit').checked;
+  $('#gvDur').textContent = c.duration < 0 ? 'enter 1 or more' : (c.duration ? fmt(c.duration) : 'no limit');
+  if (!gRunning) $('#gTimer').textContent = c.duration < 0 ? 'Enter seconds' : (c.duration ? fmt(c.duration) : 'No limit');
+  return c;
+}
+['grate','gint','gpulse','gdur','gnolimit'].forEach(id => $('#'+id).addEventListener('input', () => {
+  const c = gRead(); const m = {type:'cfg', ...c}; if (c.duration < 0) delete m.duration; gsend(m);
+}));
+$('#gStart').onclick = () => { const c = gRead(); if (c.duration < 0) { $('#gdur').focus(); return; } gsend({type:'start', ...c}); };
+$('#gStop').onclick = () => gsend({type:'stop'});
+
+$('#joinBtn').onclick = () => {
+  const code = $('#joinCode').value.trim().toUpperCase();
+  if (code.length !== 8) { $('#gTxt').textContent = 'Enter all 8 characters'; return; }
+  $('#gTxt').textContent = 'Connecting…'; setDot($('#gDot'), 'busy'); gOk = false;
+  if (gws) gws.close();
+  if (location.protocol === 'file:') { $('#gTxt').textContent = NOSERVER; setDot($('#gDot'), ''); return; }
+  const w = gws = new WebSocket(WS);
+  let gOpened = false;
+  w.onopen = () => { gOpened = true; w.send(JSON.stringify({t:'join', code})); };
+  w.onmessage = e => {
+    let m; try { m = JSON.parse(e.data); } catch { return; }
+    if (m.t === 'waiting') $('#gTxt').textContent = 'Waiting for the other person to allow you…';
+    else if (m.t === 'approved') { gOk = true; $('#joinBox').classList.add('hide'); $('#guideCtl').classList.remove('hide'); gRunning = false; gRead(); }
+    else if (m.t === 'error') { $('#gTxt').textContent = m.reason === 'notfound' ? 'No session with that code' : m.reason === 'busy' ? 'That session already has a guide' : 'Too many tries. Wait a minute.'; setDot($('#gDot'), ''); }
+    else if (m.t === 'msg' && m.d) {
+      const d = m.d;
+      if (d.type === 'hello' && num(d.cap)) { $('#gint').max = d.cap; if (+$('#gint').value > d.cap) $('#gint').value = d.cap; gRead(); }
+      if (d.type === 'cfg') { if (num(d.rate)) $('#grate').value = d.rate; if (num(d.intensity)) $('#gint').value = d.intensity; if (num(d.pulse)) $('#gpulse').value = d.pulse; gRead(); }
+      if (d.type === 'status') {
+        $('#gTxt2').textContent = (d.pad ? 'Controller ready' : 'No controller seen yet') + (d.running ? ', tapping' : ', stopped');
+        setDot($('#gDot2'), d.running ? 'busy' : (d.pad ? 'on' : ''));
+        gRunning = !!d.running;
+        if (d.running) { if (num(d.remaining) || num(d.elapsed)) $('#gTimer').textContent = fmt(num(d.remaining) ? d.remaining : d.elapsed); }
+        else if (d.done) $('#gTimer').textContent = 'Time is up';
+        else gRead();
+      }
+    }
+  };
+  w.onclose = () => {
+    if (w !== gws) return;
+    const was = gOk; gOk = false; gRunning = false;
+    $('#guideCtl').classList.add('hide'); $('#joinBox').classList.remove('hide');
+    if (!gOpened) { $('#gTxt').textContent = 'Cannot reach the server. If it was asleep, wait a minute and press Connect again.'; setDot($('#gDot'), ''); }
+    else if (was) { $('#gTxt').textContent = 'Session ended'; setDot($('#gDot'), ''); }
+    else if ($('#gTxt').textContent.startsWith('Waiting')) { $('#gTxt').textContent = 'Not allowed, or the session ended'; setDot($('#gDot'), ''); }
+  };
+};
+
+function sDuration(){
+  if ($('#snolimit').checked) return 0;
+  const v = Math.floor(+$('#sdur').value); return v >= 1 ? v : -1;
+}
+function initSolo(){
+  audioInit(); show('client'); readCfg(); refreshPad();
+  $('#linkPanel').classList.add('hide'); $('#capBox').classList.add('hide'); $('#guideNote').classList.add('hide');
+  $('#soloCtl').classList.remove('hide'); $('#cStop').classList.add('hide');
+}
+$('#sStop').onclick = () => stopTaps();
+$('#sStart').onclick = () => {
+  const d = sDuration(); if (d < 0) { $('#sdur').focus(); return; }
+  readCfg(); sessionDur = d; startTaps();
+};
+['sdur','snolimit'].forEach(id => $('#'+id).addEventListener('input', () => {
+  $('#sdur').disabled = $('#snolimit').checked;
+  if (running) { const d = sDuration(); if (d >= 0) sessionDur = d; }
+}));
+$('#resetCtl').onclick = () => {
+  $('#rate').value = 1.2; $('#int').value = 100; $('#pulse').value = 120; $('#cap').value = 100; $('#bal').value = 65;
+  readCfg();
+  send({type:'cfg', rate:cfg.rate, intensity:cfg.intensity, pulse:cfg.pulse}); send({type:'hello', cap:maxInt()});
+};
+$('#resetAudio').onclick = () => {
+  $('#beep').checked = true; $('#vol').value = 50; $('#pitch').value = 180; $('#abal').value = 50;
+  $('#vVol').textContent = '50%'; $('#vPitch').textContent = '180 Hz'; audioInit();
+};
+$('#goSolo').onclick = initSolo;
+$('#goClient').onclick = initClient;
+$('#goGuide').onclick = () => { show('guide'); gRead(); };
+</script>
+</body>
+</html>
