@@ -264,7 +264,8 @@ function connectHost(){
   setLink(hostTries ? 'Waking up the server… (try ' + hostTries + ' of 20)' : 'Connecting…', 'busy');
   let opened = false;
   const w = ws = new WebSocket(WS);
-  w.onopen = () => { opened = true; raw({t:'host'}); };
+  let hb = null;
+  w.onopen = () => { opened = true; raw({t:'host'}); hb = setInterval(() => raw({t:'ping'}), 60000); };
   w.onmessage = e => {
     let m; try { m = JSON.parse(e.data); } catch { return; }
     if (m.t === 'room') { $('#myCode').textContent = m.code; setLink('Waiting for a guide', 'busy'); }
@@ -274,6 +275,7 @@ function connectHost(){
     else if (m.t === 'error') setLink('Too many sessions from this network. Try again later.', '');
   };
   w.onclose = () => {
+    clearInterval(hb);
     if (w !== ws) return;
     stopTaps(true); approved = false; $('#approve').classList.add('hide'); $('#kick').classList.add('hide');
     if (!opened && hostTries < 20) { hostTries++; setTimeout(connectHost, 3000); setLink('Waking up the server… (try ' + hostTries + ' of 20)', 'busy'); }
@@ -308,7 +310,8 @@ $('#joinBtn').onclick = () => {
   if (location.protocol === 'file:') { $('#gTxt').textContent = NOSERVER; setDot($('#gDot'), ''); return; }
   const w = gws = new WebSocket(WS);
   let gOpened = false;
-  w.onopen = () => { gOpened = true; w.send(JSON.stringify({t:'join', code})); };
+  let ghb = null;
+  w.onopen = () => { gOpened = true; w.send(JSON.stringify({t:'join', code})); ghb = setInterval(() => { if (w.readyState === 1) w.send(JSON.stringify({t:'ping'})); }, 60000); };
   w.onmessage = e => {
     let m; try { m = JSON.parse(e.data); } catch { return; }
     if (m.t === 'waiting') $('#gTxt').textContent = 'Waiting for the other person to allow you…';
@@ -329,6 +332,7 @@ $('#joinBtn').onclick = () => {
     }
   };
   w.onclose = () => {
+    clearInterval(ghb);
     if (w !== gws) return;
     const was = gOk; gOk = false; gRunning = false;
     $('#guideCtl').classList.add('hide'); $('#joinBox').classList.remove('hide');
