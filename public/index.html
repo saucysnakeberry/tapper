@@ -33,10 +33,32 @@ input[type=text]{width:100%;font:800 1.6rem Figtree,sans-serif;letter-spacing:.2
 .pad.hit{background:var(--sea);box-shadow:0 0 28px var(--sea)}
 .hide{display:none}
 .note{font-size:.9rem;color:var(--mute)}
+#eyeWrap{display:none;position:fixed;top:0;left:0;right:0;z-index:20;background:var(--bg);padding:max(10px,env(safe-area-inset-top)) 10px 8px;border-bottom:1px solid var(--line)}
+body.client #eyeWrap{display:block}
+#eyeTrack{position:relative;height:64px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+#eyeSvg{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}
+#eyeDot{position:absolute;border-radius:50%;background:var(--sea);box-shadow:0 0 18px var(--sea)}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.seg button{padding:12px 8px}
+.seg button[data-m="h"]{grid-column:1 / -1}
+.seg button.on{background:var(--sea);color:#0e1b20;border-color:var(--sea)}
+.fsOnly{display:none;margin-top:14px;flex-wrap:wrap}
+.fsOnly button{min-width:30%}
+#eyeStart{display:none}
+body.solo #eyeStart{display:block}
+#eyeWrap.full{position:fixed;top:0;left:0;right:0;bottom:0;padding:0;border:0;background:transparent;pointer-events:none}
+#eyeWrap.full #eyeTrack{position:absolute;left:0;top:0;right:0;bottom:0;height:auto !important;border:0;border-radius:0;background:transparent}
+body.client #eyeWrap:fullscreen{bottom:0;padding:24px;border:0;background:var(--bg);pointer-events:auto;display:flex;flex-direction:column}
+body.client #eyeWrap:fullscreen #eyeTrack{position:relative;flex:1;min-height:0;height:auto !important;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+#eyeWrap:fullscreen .fsOnly{display:flex}
 @media (prefers-reduced-motion:reduce){.pad{transition:none}}
 </style>
 </head>
 <body>
+<div id="eyeWrap">
+  <div id="eyeTrack"><svg id="eyeSvg" aria-hidden="true"><line id="eyeLine" style="stroke:var(--line);stroke-width:1"/></svg><div id="eyeDot"></div></div>
+  <div class="row fsOnly"><button id="eyeStart">Start</button><button id="eyeStop" class="stop">Stop</button><button id="eyeExit" class="alt">Exit full screen</button></div>
+</div>
 <h1>Bilateral Tapper</h1>
 <p>Turns a game controller into a left–right tapper that someone can guide from another device.</p>
 
@@ -73,12 +95,22 @@ input[type=text]{width:100%;font:800 1.6rem Figtree,sans-serif;letter-spacing:.2
     </div>
     <div class="sides"><div id="padL" class="pad"></div><div id="padR" class="pad"></div></div>
     <div id="cTimer" class="stat" style="text-align:center;font-weight:600;color:var(--ink);min-height:1.5em"></div>
+    <label style="font-weight:400;display:flex;gap:8px;align-items:center"><input id="eyeShow" type="checkbox" checked> Show a dot at the top of the screen to follow with your eyes</label>
+    <button id="eyeFull" class="alt" style="margin-top:10px">Full screen dot</button>
     <label>Speed <small id="vRate"></small></label>
     <input id="rate" type="range" min="0.4" max="3" step="0.1" value="1.2">
     <label>Strength <small id="vInt"></small></label>
     <input id="int" type="range" min="5" max="100" step="1" value="100">
     <label>Tap length <small id="vPulse"></small></label>
     <input id="pulse" type="range" min="40" max="400" step="10" value="120">
+    <label>Ball size <small id="vEye">36 px</small></label>
+    <input id="eyeSize" type="range" min="10" max="320" step="2" value="36">
+    <label>Ball path</label>
+    <div class="seg" id="eyeMode">
+      <button type="button" class="alt on" data-m="h" aria-pressed="true">Side to side</button>
+      <button type="button" class="alt" data-m="d1" aria-pressed="false">Top left to bottom right</button>
+      <button type="button" class="alt" data-m="d2" aria-pressed="false">Top right to bottom left</button>
+    </div>
     <div id="capBox"><label>Strongest a guide can set <small id="vCap"></small></label>
     <input id="cap" type="range" min="5" max="100" step="1" value="100"></div>
     <label>Left/right balance <small>left ← → right</small></label>
@@ -124,7 +156,7 @@ input[type=text]{width:100%;font:800 1.6rem Figtree,sans-serif;letter-spacing:.2
 
 <script>
 const $ = s => document.querySelector(s);
-const show = id => { for (const s of ['home','client','guide']) $('#'+s).classList.toggle('hide', s!==id); };
+const show = id => { document.body.classList.remove('solo'); document.body.classList.toggle('client', id==='client'); for (const s of ['home','client','guide']) $('#'+s).classList.toggle('hide', s!==id); };
 const setDot = (el, cls) => { el.className = 'dot ' + (cls||''); };
 const clamp = (v,a,b) => Math.min(b, Math.max(a, v));
 const num = x => typeof x === 'number' && isFinite(x);
@@ -135,6 +167,20 @@ const WS = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host
 let running = false, timer = null, side = 0, ws = null, approved = false;
 let sessionStart = 0, sessionDur = 0, ticker = null, lastSent = -1;
 const cfg = { rate:1.2, intensity:100, pulse:120 };
+let wake = null, wakePending = false;
+async function wakeOn(){
+  if (!navigator.wakeLock || wake || wakePending) return;
+  wakePending = true;
+  try {
+    const l = await navigator.wakeLock.request('screen');
+    if (running || approved) { wake = l; l.addEventListener('release', () => { if (wake === l) wake = null; }); }
+    else l.release();
+  } catch(e){}
+  wakePending = false;
+}
+function wakeOff(){ const l = wake; wake = null; try { if (l) l.release(); } catch(e){} }
+function syncWake(){ if (running || approved) wakeOn(); else wakeOff(); }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncWake(); });
 const raw = o => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); };
 const send = m => { if (approved) raw({t:'msg', d:m}); };
 const setLink = (t, c) => { $('#linkTxt').textContent = t; setDot($('#linkDot'), c); };
@@ -172,6 +218,52 @@ function applyCfg(c){
   send({type:'hello', cap:maxInt()});
 }));
 
+const dot = { t: -1e9, side: 0 };
+function dotMark(s){ dot.t = performance.now(); dot.side = s; }
+let eyeMode = 'h';
+function dotFrame(){
+  const el = $('#eyeDot'), tr = $('#eyeTrack'), wrap = $('#eyeWrap');
+  const on = $('#eyeShow').checked, fs = !!document.fullscreenElement;
+  const full = eyeMode !== 'h';
+  wrap.classList.toggle('full', full);
+  wrap.style.display = on ? '' : 'none';
+  if (on) {
+    let size = +$('#eyeSize').value;
+    if (!fs && !full) tr.style.height = Math.max(56, size + 24) + 'px';
+    const W = tr.clientWidth, H = tr.clientHeight;
+    size = Math.max(10, Math.min(size, W - 24, H - 12));
+    const iv = 1000 / cfg.rate, age = performance.now() - dot.t;
+    const live = running || age < iv;
+    const ph = live ? Math.min(1, age / iv) : 0.5;
+    const t = live ? (dot.side === 0 ? ph : 1 - ph) : 0.5;
+    const P = u => eyeMode === 'h' ? [u, 0.5] : eyeMode === 'd1' ? [u, u] : [u, 1 - u];
+    const gw = W - size - 12, gh = H - size - 12, c = size / 2 + 6;
+    const q = P(t), a = P(0), b = P(1), ln = $('#eyeLine');
+    el.style.width = el.style.height = size + 'px';
+    el.style.left = (6 + q[0] * gw) + 'px';
+    el.style.top = (6 + q[1] * gh) + 'px';
+    el.style.opacity = live ? 1 : 0.35;
+    ln.setAttribute('x1', c + a[0] * gw); ln.setAttribute('y1', c + a[1] * gh);
+    ln.setAttribute('x2', c + b[0] * gw); ln.setAttribute('y2', c + b[1] * gh);
+  }
+  const showing = on && document.body.classList.contains('client') && !fs && !full;
+  document.body.style.paddingTop = showing ? (wrap.offsetHeight + 14) + 'px' : '';
+  requestAnimationFrame(dotFrame);
+}
+document.querySelectorAll('#eyeMode button').forEach(btn => btn.onclick = () => {
+  eyeMode = btn.dataset.m;
+  document.querySelectorAll('#eyeMode button').forEach(x => { x.classList.toggle('on', x === btn); x.setAttribute('aria-pressed', x === btn ? 'true' : 'false'); });
+});
+requestAnimationFrame(dotFrame);
+$('#eyeSize').addEventListener('input', () => { $('#vEye').textContent = $('#eyeSize').value + ' px'; });
+if (!$('#eyeWrap').requestFullscreen) $('#eyeFull').classList.add('hide');
+$('#eyeFull').onclick = () => { try { $('#eyeWrap').requestFullscreen(); } catch(e){} };
+$('#eyeExit').onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); };
+$('#eyeStop').onclick = () => { stopTaps(); };
+$('#eyeStart').onclick = () => {
+  if (sDuration() < 0) { if (document.fullscreenElement) document.exitFullscreen(); $('#sdur').focus(); return; }
+  $('#sStart').click();
+};
 let actx = null;
 function audioInit(){
   try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); } catch(e){}
@@ -195,7 +287,7 @@ function tap(s){
   const g = findPad(), b = $('#bal').value / 100, i = cfg.intensity / 100, left = s === 0;
   const el = left ? $('#padL') : $('#padR');
   el.classList.add('hit'); setTimeout(() => el.classList.remove('hit'), Math.min(cfg.pulse, 150));
-  beep(left);
+  beep(left); dotMark(s);
   if (!g) return;
   g.vibrationActuator.playEffect('dual-rumble', {
     startDelay: 0, duration: Math.min(cfg.pulse, 800 / cfg.rate),
@@ -226,18 +318,19 @@ function startTaps(){
     tap(side); side ^= 1; next += 1000 / cfg.rate;
     timer = setTimeout(step, Math.max(0, next - performance.now()));
   };
-  step(); tick();
+  step(); tick(); syncWake();
 }
 function stopTaps(quiet){
   running = false; clearTimeout(timer); clearInterval(ticker); $('#cTimer').textContent = '';
   try { findPad()?.vibrationActuator.reset(); } catch(e){}
   if (!quiet) send({type:'status', pad: !!findPad(), running:false});
+  syncWake();
 }
 $('#cStop').onclick = () => stopTaps();
 $('#cTest').onclick = () => { stopTaps(true); readCfg(); tap(0); setTimeout(() => tap(1), 600); };
 
 function endGuest(msg){
-  stopTaps(true); approved = false; sessionDur = 0;
+  stopTaps(true); approved = false; sessionDur = 0; syncWake();
   $('#approve').classList.add('hide'); $('#kick').classList.add('hide'); setLink(msg, 'busy');
 }
 function onGuide(m){
@@ -247,7 +340,7 @@ function onGuide(m){
   if (m.type === 'stop') stopTaps();
 }
 $('#allow').onclick = () => {
-  audioInit(); approved = true; raw({t:'approve'}); $('#approve').classList.add('hide'); $('#kick').classList.remove('hide');
+  audioInit(); approved = true; syncWake(); raw({t:'approve'}); $('#approve').classList.add('hide'); $('#kick').classList.remove('hide');
   setLink('Guide connected', 'on'); readCfg();
   send({type:'hello', cap:maxInt()}); send({type:'cfg', rate:cfg.rate, intensity:cfg.intensity, pulse:cfg.pulse}); refreshPad();
 };
@@ -277,7 +370,7 @@ function connectHost(){
   w.onclose = () => {
     clearInterval(hb);
     if (w !== ws) return;
-    stopTaps(true); approved = false; $('#approve').classList.add('hide'); $('#kick').classList.add('hide');
+    stopTaps(true); approved = false; syncWake(); $('#approve').classList.add('hide'); $('#kick').classList.add('hide');
     if (!opened && hostTries < 20) { hostTries++; setTimeout(connectHost, 3000); setLink('Waking up the server… (try ' + hostTries + ' of 20)', 'busy'); }
     else setLink(opened ? 'Connection lost. Reload the page to get a new code.' : NOSERVER, '');
   };
@@ -347,7 +440,7 @@ function sDuration(){
   const v = Math.floor(+$('#sdur').value); return v >= 1 ? v : -1;
 }
 function initSolo(){
-  audioInit(); show('client'); readCfg(); refreshPad();
+  audioInit(); show('client'); document.body.classList.add('solo'); readCfg(); refreshPad();
   $('#linkPanel').classList.add('hide'); $('#capBox').classList.add('hide'); $('#guideNote').classList.add('hide');
   $('#soloCtl').classList.remove('hide'); $('#cStop').classList.add('hide');
 }
